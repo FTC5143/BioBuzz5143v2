@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.xcentrics.components.live;
 
+import com.bylazar.configurables.annotations.Configurable;
 import com.bylazar.field.FieldManager;
 import com.bylazar.field.PanelsField;
 import com.pedropathing.math.Pose;
@@ -9,12 +10,14 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
+import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.teamcode.xcentrics.components.Component;
 import org.firstinspires.ftc.teamcode.xcentrics.robots.LiveRobot;
 import org.firstinspires.ftc.teamcode.xcentrics.util.qus.DcMotorQUS;
+import org.firstinspires.ftc.teamcode.xcentrics.util.qus.ServoQUS;
 
 import java.util.Map;
 import java.util.TreeMap;
@@ -26,12 +29,9 @@ import java.util.TreeMap;
  * Power PID is used instead of RUN_TO_POSITION so there is no unwrapped tick target to
  * accumulate: every loop takes the shortest path to the goal.
  */
+@Configurable
 public class Turret extends Component {
 
-    // ================= TODO: HARDWARE =================
-    public static String TURRET_MOTOR = "TODO_turret";
-    public static String FLYWHEEL_1 = "TODO_flywheel1";
-    public static String FLYWHEEL_2 = null;              // set a name if you have two
     /** Set so POSITIVE power turns the turret CCW (seen from above). */
     public static DcMotorSimple.Direction TURRET_DIR = DcMotorSimple.Direction.FORWARD;
     public static DcMotorSimple.Direction FLY_1_DIR = DcMotorSimple.Direction.FORWARD;
@@ -112,6 +112,7 @@ public class Turret extends Component {
 
     // No initializers on hardware: they would run AFTER registerHardware and wipe it.
     private DcMotorQUS turret, fly1, fly2;
+    private ServoQUS stopper;
 
     private Mode mode = Mode.IDLE;
     private HiveTarget activeTarget, manualTarget;
@@ -137,26 +138,21 @@ public class Turret extends Component {
 
     @Override
     public void registerHardware(HardwareMap hwmap) {
-        turret = find(hwmap, TURRET_MOTOR);
-        fly1 = find(hwmap, FLYWHEEL_1);
-        fly2 = FLYWHEEL_2 == null ? null : find(hwmap, FLYWHEEL_2);
+        turret = new DcMotorQUS(hwmap.get(DcMotorEx.class,"turret"));
+        fly1 = new DcMotorQUS(hwmap.get(DcMotorEx.class,"fly1"));
+        fly2 = new DcMotorQUS(hwmap.get(DcMotorEx.class,"fly2"));
+        stopper = new ServoQUS(hwmap.get(Servo.class,"stopper"));
 
-        if (turret != null) {
+
             turret.motor.setDirection(TURRET_DIR);
             if (RESET_ENCODER_ON_INIT) turret.motor.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
             turret.motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER); // encoder still reads
             turret.motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        }
+
         setupFlywheel(fly1, FLY_1_DIR);
         setupFlywheel(fly2, FLY_2_DIR);
         if (TICKS_PER_TURRET_REV <= 0) robot.addWarning("Turret: TICKS_PER_TURRET_REV not set");
         if (SHOT_TABLE.isEmpty()) robot.addWarning("Turret: SHOT_TABLE empty");
-    }
-
-    private DcMotorQUS find(HardwareMap hwmap, String deviceName) {
-        DcMotorEx m = hwmap.tryGet(DcMotorEx.class, deviceName);
-        if (m == null) robot.addWarning("Turret: missing motor " + deviceName);
-        return m == null ? null : new DcMotorQUS(m);
     }
 
     private void setupFlywheel(DcMotorQUS q, DcMotorSimple.Direction dir) {
@@ -173,7 +169,6 @@ public class Turret extends Component {
     @Override
     public void update(LinearOpMode opmode) {
         super.update(opmode);
-        if (status != STATUS_ONLINE) return;
 
         long now = System.nanoTime();
         double dt = lastLoopNanos == 0 ? 0 : Math.min((now - lastLoopNanos) / 1e9, 0.1);
@@ -266,8 +261,8 @@ public class Turret extends Component {
         }
         if (fly1 == null) return;
 
-        fly1.queue_velocity(targetVelocity);
-        if (fly2 != null) fly2.queue_velocity(targetVelocity);
+        fly1.motor.setVelocity(targetVelocity);
+        if (fly2 != null) fly2.motor.setVelocity(targetVelocity);
 
         measuredVelocity = fly1.motor.getVelocity();
         if (fly2 != null) measuredVelocity = (measuredVelocity + fly2.motor.getVelocity()) / 2;
